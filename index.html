@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jumts — Māja, kas dzīvo</title>
+<meta name="description" content="Interaktīva 3D māja ar lidojošo jumtu, uguns, dzīvo tekstu un slepeno pagrabu. Pārbaudīts uz īsto Alekša ielu 1.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700;900&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#1a0c1d; --bg2:#221028; --bg3:#2a1530;
+  --ink:#f3e6cf; --dim:#b8a594; --muted:#8a7566;
+  --fire:#ff5a2e; --fire2:#ff9f3a; --fire3:#ffcc66;
+  --moss:#6db85c; --wood:#5d3522; --tin:#4a5a65;
+  --glow:#ff6a3d;
+}
+*{box-sizing:border-box}
+@media(prefers-reduced-motion:reduce){
+  *, *::before, *::after{animation:none!important;transition:none!important}
+}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.55 'Space Grotesk',system-ui,sans-serif;
+  overflow-x:hidden;cursor:none;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--fire2);text-decoration:none}
+a:hover{color:var(--fire3)}
+:focus-visible{outline:3px solid var(--fire2);outline-offset:3px;border-radius:6px}
+
+#app{position:relative;z-index:1;min-height:100vh}
+canvas#webgl{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0;display:block}
+
+/* --- UI Layer --- */
+.ui{position:fixed;inset:0;pointer-events:none;z-index:10}
+.ui > *{pointer-events:auto}
+
+nav.ui-top{
+  display:flex;align-items:center;gap:12px;
+  padding:16px max(6vw,20px);
+  background:linear-gradient(180deg,rgba(26,12,29,.95),rgba(26,12,29,0));
+  backdrop-filter:blur(8px);
+}
+nav.ui-top .logo{
+  font:900 clamp(20px,3vw,28px)/1 'Unbounded',sans-serif;
+  letter-spacing:-.03em;color:var(--ink);
+  text-shadow:0 2px 0 var(--wood),0 0 30px var(--glow);
+  margin-right:auto;
+}
+nav.ui-top .nav-links{display:flex;gap:24px}
+nav.ui-top a{
+  font:600 14px 'Space Grotesk',sans-serif;
+  color:var(--dim);text-transform:uppercase;letter-spacing:.08em;
+  padding:8px 0;position:relative;
+}
+nav.ui-top a::after{
+  content:'';position:absolute;bottom:0;left:0;right:0;height:2px;
+  background:var(--fire);transform:scaleX(0);transform-origin:right;
+  transition:transform .3s cubic-bezier(.2,.8,.2,1);
+}
+nav.ui-top a:hover{color:var(--fire3)}
+nav.ui-top a:hover::after{transform:scaleX(1);transform-origin:left}
+
+.ui-hint{
+  position:absolute;bottom:max(8vh,60px);left:50%;transform:translateX(-50%);
+  font:500 13px 'Space Grotesk',sans-serif;color:var(--muted);
+  background:rgba(26,12,29,.8);padding:10px 20px;border-radius:99px;
+  white-space:nowrap;opacity:.8;animation:hintPulse 3s ease-in-out infinite;
+  pointer-events:none;
+}
+@keyframes hintPulse{0%,100%{opacity:.6}50%{opacity:1}}
+
+.ui-title{
+  position:absolute;top:18vh;left:50%;transform:translateX(-50%);text-align:center;
+  pointer-events:none;z-index:5;
+}
+.ui-title h1{
+  margin:0;font:900 clamp(60px,14vw,220px)/.82 'Unbounded',sans-serif;
+  letter-spacing:-.04em;color:var(--ink);
+  text-shadow:
+    0 6px 0 var(--wood),
+    0 12px 30px rgba(0,0,0,.5),
+    0 0 60px var(--glow);
+  filter:drop-shadow(0 20px 40px rgba(255,90,46,.15));
+}
+.ui-title p{
+  margin:14px auto 0;max-width:min(38ch,85vw);
+  font:500 clamp(15px,1.8vw,19px)/1.5 'Space Grotesk',sans-serif;
+  color:var(--dim);text-wrap:balance;
+}
+
+.roof-badge{
+  position:absolute;top:42vh;left:50%;transform:translateX(-50%) scale(.9);
+  opacity:0;pointer-events:none;transition:opacity .5s,transform .5s cubic-bezier(.2,.8,.2,1);
+  font:900 clamp(22px,4vw,44px)/1.1 'Unbounded',sans-serif;color:var(--fire2);
+  text-shadow:0 4px 0 var(--wood),0 0 40px var(--glow);
+}
+.roof-badge.visible{opacity:1;transform:translateX(-50%) scale(1)}
+.roof-badge span{
+  display:inline-block;padding:12px 28px;border-radius:24px;
+  background:rgba(26,12,29,.92);box-shadow:0 16px 50px rgba(0,0,0,.4);
+}
+
+/* Marquee */
+.marquee{
+  position:relative;z-index:3;
+  background:linear-gradient(90deg,var(--fire),var(--fire2),var(--fire));
+  background-size:200% 100%;animation:marqueeBg 6s linear infinite;
+  color:var(--bg);overflow:hidden;white-space:nowrap;
+  font:700 clamp(16px,2.5vw,26px) 'Unbounded',sans-serif;
+  padding:14px 0;transform:rotate(-1.5deg) scale(1.03);
+}
+@keyframes marqueeBg{0%{background-position:0}100%{background-position:200%}}
+.marquee-inner{display:inline-block;animation:marqueeMove 30s linear infinite}
+@keyframes marqueeMove{to{transform:translateX(-50%)}}
+
+/* Sections */
+.section{position:relative;z-index:3;padding:clamp(60px,10vh,140px) max(6vw,24px)}
+.section-inner{max-width:1200px;margin:0 auto}
+.section h2{
+  font:900 clamp(28px,5vw,48px)/1.05 'Unbounded',sans-serif;
+  letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance;
+}
+.lead{font:500 clamp(16px,1.5vw,19px)/1.6 'Space Grotesk',sans-serif;color:var(--dim);max-width:60ch}
+
+/* Spaces - horizontal scroll with 3D cards */
+.spaces-section{background:var(--bg2)}
+.spaces-pin{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:80px;padding-bottom:40px}
+.spaces-track{
+  display:grid;grid-auto-flow:column;grid-auto-columns:min(380px,80vw);gap:20px;
+  width:max-content;padding:20px 8px;perspective:1000px;
+  will-change:transform;
+}
+.space-card{
+  background:linear-gradient(160deg,var(--bg3) 0%,var(--bg2) 100%);
+  border-radius:32px 32px 32px 8px;padding:24px 28px;
+  display:grid;grid-template-columns:130px 1fr;gap:8px 20px;align-items:center;
+  transform-style:preserve-3d;transition:transform .12s,box-shadow .3s;
+  box-shadow:0 24px 60px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.03);
+  position:relative;overflow:visible;
+}
+.space-card:hover{box-shadow:0 32px 80px rgba(0,0,0,.45),0 0 0 1px rgba(255,159,58,.15)}
+.space-card svg{grid-row:span 2;width:130px;height:100px;display:block;transform:translateZ(50px);filter:drop-shadow(0 8px 24px rgba(0,0,0,.3))}
+.space-card h3{font:800 22px/1.1 'Unbounded',sans-serif;margin:0;align-self:end;transform:translateZ(36px);text-shadow:0 2px 0 var(--wood)}
+.space-card p{margin:0;color:var(--muted);font-size:15px;line-height:1.5;align-self:start;transform:translateZ(24px)}
+.space-card .badge{
+  position:absolute;top:20px;right:20px;
+  background:var(--moss);color:var(--bg);
+  font:700 11px 'Space Grotesk',sans-serif;padding:5px 12px;border-radius:99px;
+  transform:translateZ(60px);letter-spacing:.05em;
+}
+.spaces-nav{display:flex;align-items:center;gap:12px;margin-top:24px}
+.spaces-nav button{
+  font:700 14px 'Space Grotesk',sans-serif;min-height:48px;padding:10px 22px;
+  border-radius:99px;border:2px solid var(--fire2);background:transparent;color:var(--ink);cursor:pointer;
+  transition:all .2s;
+}
+.spaces-nav button:hover{background:var(--fire2);color:var(--bg)}
+.spaces-nav .progress{flex:1;height:6px;max-width:300px;background:var(--bg);border-radius:9px;overflow:hidden}
+.spaces-nav .progress i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--fire),var(--fire2));border-radius:9px;transition:width .3s}
+
+/* Story */
+.story-section{background:var(--ink);color:var(--bg)}
+.story-section .lead{color:#5a3d4f}
+.story-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:32px;margin-top:36px;
+}
+.story-grid h3{font:800 20px 'Unbounded',sans-serif;margin:0 0 8px;color:var(--bg)}
+.story-grid p{margin:0;color:#6b4a5c;line-height:1.6}
+.story-past{
+  margin-top:48px;display:grid;grid-template-columns:auto 1fr;gap:8px 28px;align-items:baseline;max-width:720px;
+}
+.story-past time{font:900 clamp(24px,4vw,38px)/1 'Unbounded',sans-serif;color:var(--fire);white-space:nowrap}
+
+/* Visit */
+.visit-section{
+  display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:48px;align-items:center;
+}
+.visit-info .addr{font:900 clamp(26px,4.5vw,46px)/1.05 'Unbounded',sans-serif;margin:0 0 10px;color:var(--ink)}
+.visit-info .lead{color:var(--dim)}
+.visit-info dl{display:grid;grid-template-columns:auto 1fr;gap:10px 24px;margin:28px 0}
+.visit-info dt{color:var(--muted);font-size:14px;text-transform:uppercase;letter-spacing:.08em}
+.visit-info dd{margin:0;font:600 16px 'Space Grotesk',sans-serif;color:var(--ink)}
+.visit-map{aspect-ratio:1;max-height:480px;width:100%;border-radius:50%;background:var(--bg2);position:relative;overflow:hidden;box-shadow:0 30px 100px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.03)}
+.visit-map svg{width:100%;height:100%;display:block}
+
+/* Rave / Cellar */
+.rave-section{
+  text-align:center;background:#0d0610;overflow:hidden;position:relative;
+}
+.rave-section::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at 50% 0%,rgba(255,47,160,.08),transparent 60%),
+             radial-gradient(ellipse at 50% 100%,rgba(47,211,255,.06),transparent 50%);
+  pointer-events:none;
+}
+.rave-section h2{font-size:clamp(26px,4vw,40px)}
+.rave-section .lead{margin:0 auto 28px;max-width:50ch;color:var(--muted)}
+#equalizer{
+  display:flex;gap:3px;justify-content:center;align-items:flex-end;
+  height:140px;margin:0 auto 32px;max-width:720px;
+}
+#equalizer i{
+  flex:1;height:100%;border-radius:3px 3px 0 0;
+  transform:scaleY(.05);transform-origin:bottom;will-change:transform;
+  background:linear-gradient(180deg,var(--fire3),var(--fire),#ff2fa0);
+  box-shadow:0 -2px 20px currentColor;
+}
+.rave-btn{
+  font:800 17px 'Space Grotesk',sans-serif;padding:16px 36px;border-radius:99px;
+  border:2px solid var(--fire);background:var(--fire);color:var(--bg);cursor:pointer;
+  transition:all .2s;box-shadow:0 8px 30px rgba(255,90,46,.4);
+}
+.rave-btn:hover{transform:scale(1.04);box-shadow:0 12px 40px rgba(255,90,46,.6)}
+.rave-btn:active{transform:scale(.98)}
+.rave-btn.active{background:transparent;color:var(--fire);box-shadow:0 0 0 2px var(--fire),0 0 30px rgba(255,47,160,.3)}
+
+/* Gate modal */
+.gate{
+  position:fixed;inset:0;z-index:100;display:grid;place-items:center;
+  background:rgba(26,12,29,.98);backdrop-filter:blur(12px);
+  transition:opacity .7s cubic-bezier(.2,.8,.2,1),visibility .7s;
+}
+.gate.hidden{opacity:0;visibility:hidden;pointer-events:none}
+.gate-inner{text-align:center;padding:32px;transform:scale(.95);transition:transform .7s cubic-bezier(.2,.8,.2,1)}
+.gate.visible .gate-inner{transform:scale(1)}
+.gate h2{font:900 clamp(30px,6vw,64px)/1.1 'Unbounded',sans-serif;margin:0 0 24px;color:var(--ink);text-shadow:0 0 60px var(--glow)}
+.gate .btn{
+  font:700 16px 'Space Grotesk',sans-serif;min-height:52px;padding:14px 32px;
+  border-radius:99px;border:2px solid var(--fire2);background:transparent;color:var(--ink);cursor:pointer;
+  display:inline-flex;align-items:center;gap:10px;transition:all .2s;
+}
+.gate .btn.primary{background:var(--fire);border-color:var(--fire);color:var(--bg);box-shadow:0 8px 30px rgba(255,90,46,.4)}
+.gate .btn:hover:not(.primary){background:var(--fire2);color:var(--bg);border-color:var(--fire2)}
+.gate .skip{display:block;margin:20px auto 0;background:none;border:0;color:var(--muted);font:600 14px 'Space Grotesk',sans-serif;text-decoration:underline;cursor:pointer;min-height:48px}
+
+/* Floating bar */
+.float-bar{
+  position:fixed;left:50%;bottom:max(2vh,16px);transform:translateX(-50%);
+  z-index:50;display:flex;gap:8px;padding:8px;border-radius:99px;
+  background:rgba(26,12,29,.9);box-shadow:0 16px 50px rgba(0,0,0,.4);
+  backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.05);
+  max-width:calc(100vw - 32px);
+}
+.float-bar button{
+  font:700 13px 'Space Grotesk',sans-serif;white-space:nowrap;
+  padding:10px 18px;border-radius:99px;border:2px solid transparent;
+  background:transparent;color:var(--ink);cursor:pointer;transition:all .2s;
+}
+.float-bar button:hover{background:rgba(255,255,255,.1)}
+.float-bar button.active{background:var(--fire);color:var(--bg);border-color:var(--fire)}
+.float-bar button.primary{background:var(--fire);color:var(--bg);border-color:var(--fire)}
+
+/* Countdown overlay */
+.countdown{
+  position:fixed;inset:0;z-index:60;display:grid;place-items:center;
+  pointer-events:none;opacity:0;visibility:hidden;transition:opacity .4s,visibility .4s;
+}
+.countdown.visible{opacity:1;visibility:visible}
+.countdown-inner{
+  background:rgba(26,12,29,.95);border-radius:48px;padding:36px 56px;
+  box-shadow:0 30px 100px rgba(0,0,0,.5),0 0 0 1px rgba(255,159,58,.2);
+  text-align:center;transform:scale(.9);transition:transform .4s cubic-bezier(.2,.8,.2,1);
+}
+.countdown.visible .countdown-inner{transform:scale(1)}
+.countdown p{margin:0;font:700 clamp(18px,2.5vw,26px) 'Unbounded',sans-serif;color:var(--dim);text-transform:uppercase;letter-spacing:.1em}
+.countdown b{display:block;font:900 clamp(80px,15vw,180px)/1 'Unbounded',sans-serif;color:var(--fire);text-shadow:0 8px 0 var(--wood),0 0 80px var(--glow);margin-top:8px}
+
+/* Footer */
+footer{padding:48px max(6vw,24px) 140px;text-align:center;color:var(--muted);font-size:14px;position:relative;z-index:3}
+footer a{color:var(--dim)}
+footer a:hover{color:var(--fire2)}
+
+/* Mobile adjustments */
+@media(max-width:760px){
+  .visit-section{grid-template-columns:1fr}
+  .visit-map{max-height:320px}
+  nav.ui-top .nav-links{display:none}
+  .spaces-track{grid-auto-columns:min(320px,85vw)}
+  .space-card{grid-template-columns:90px 1fr;padding:18px 20px}
+  .space-card svg{width:90px;height:70px}
+  .space-card p{font-size:14px}
+  .spaces-nav .progress{max-width:180px}
+}
+@media(max-width:500px){
+  .ui-title{top:22vh}
+  .ui-hint{bottom:max(12vh,70px);font-size:12px;padding:8px 16px}
+  .float-bar{gap:6px;padding:6px}
+  .float-bar button{padding:8px 12px;font-size:12px}
+}
+
+/* Custom cursor */
+.cursor{
+  position:fixed;top:0;left:0;width:32px;height:32px;pointer-events:none;z-index:9999;
+  transform:translate(-50%,-50%);transition:transform .08s linear,opacity .2s,width .2s,height .2s;
+  display:none; /* shown via JS when mouse detected */
+}
+.cursor::before,.cursor::after{
+  content:'';position:absolute;top:50%;left:50%;border-radius:50%;
+  transform:translate(-50%,-50%);transition:all .15s ease-out;
+}
+.cursor::before{
+  width:32px;height:32px;border:2px solid var(--fire2);background:transparent;
+}
+.cursor::after{
+  width:8px;height:8px;background:var(--fire);opacity:.8;
+}
+.cursor.hover::before{width:48px;height:48px;border-color:var(--fire);box-shadow:0 0 20px var(--glow)}
+.cursor.hover::after{width:12px;height:12px}
+.cursor.click::before{transform:translate(-50%,-50%) scale(.7);opacity:.5}
+.cursor.click::after{transform:translate(-50%,-50%) scale(.7)}
+@media(pointer:fine){.cursor{display:block}}
+@media(prefers-reduced-motion:reduce){.cursor{display:none!important}}
+
+/* Floating particles (CSS fallback) */
+.particles{position:fixed;inset:0;pointer-events:none;z-index:1;overflow:hidden}
+.particles span{
+  position:absolute;border-radius:50%;opacity:0;
+  animation:particleRise 4s ease-out forwards;
+}
+@keyframes particleRise{
+  0%{transform:translateY(0) scale(1);opacity:.8}
+  100%{transform:translateY(-120vh) scale(0);opacity:0}
+}
+
+/* Scroll indicator */
+.scroll-indicator{
+  position:fixed;right:max(4vw,20px);top:50%;transform:translateY(-50%);
+  z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:12px;
+  opacity:.6;transition:opacity .3s;
+}
+.scroll-indicator:hover{opacity:1}
+.scroll-dot{
+  width:10px;height:10px;border-radius:50%;background:var(--dim);
+  border:2px solid transparent;transition:all .3s;
+}
+.scroll-dot.active{background:var(--fire);border-color:var(--fire2);box-shadow:0 0 15px var(--glow);transform:scale(1.3)}
+.scroll-dot::after{
+  content:attr(data-label);position:absolute;right:18px;top:50%;transform:translateY(-50%);
+  font:500 11px 'Space Grotesk',sans-serif;color:var(--dim);white-space:nowrap;
+  opacity:0;transform:translateY(-50%) translateX(10px);transition:all .3s;
+}
+.scroll-dot:hover::after,.scroll-dot.active::after{opacity:1;transform:translateY(-50%) translateX(0);color:var(--ink)}
+
+/* Reduced motion */
+@media(prefers-reduced-motion:reduce){
+  .particles,.cursor,.roof-badge,.marquee-inner{display:none!important}
+  .ui-title h1{text-shadow:0 6px 0 var(--wood)}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- Three.js canvas will be injected here -->
+</div>
+
+<!-- UI Layer -->
+<div class="ui">
+  <nav class="ui-top" aria-label="Galvenā navigācija">
+    <span class="logo" aria-label="Jumts">JUMTS</span>
+    <div class="nav-links">
+      <a href="#spaces">Telpas</a>
+      <a href="#story">Stāsts</a>
+      <a href="#visit">Kā atrast</a>
+      <a href="#rave">Pagrabs</a>
+    </div>
+  </nav>
+
+  <div class="ui-hint" aria-hidden="true">Pelikā peldi → rītinieks pazūd. Ritini → jumts aizlido.</div>
+
+  <header class="hero" aria-hidden="true">
+    <div class="ui-title">
+      <h1 id="heroTitle" aria-label="Jumts">JUMTS</h1>
+      <p>Kultūrvieta Sarkandaugavā. Bārs, pagalms, ugunskurs, bibliotēka, koncerti.</p>
+    </div>
+    <div class="roof-badge" id="roofBadge" aria-hidden="true"><span>jumts aizbraucis!</span></div>
+  </header>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-inner">
+      Bārs ✦ Pagalms ✦ Dārzs ✦ Bibliotēka ✦ Ugunskurs ✦ Koncerti ✦ Galda spēles ✦ Zupa uz uguns ✦ Picu krāsns ✦ Bārs ✦ Pagalms ✦ Dārzs ✦ Bibliotēka ✦ Ugunskurs ✦ Koncerti ✦ Galda spēles ✦ Zupa uz uguns ✦ Picu krāsns ✦
+    </div>
+  </div>
+
+  <section class="section spaces-section" id="spaces" aria-labelledby="spaces-title">
+    <div class="spaces-pin">
+      <div class="section-inner">
+        <h2 id="spaces-title">Viena sēta, daudz istabu</h2>
+        <p class="lead">“Jumts” ir vairākas vecas mājas ap lielu iekšpagalmu. Katrai — savs noskaņojums. Pārvietojies no viena stūra uz otru vienā vakarā.</p>
+        <div class="spaces-track" id="spacesTrack" role="list" aria-label="Jumtu telpas"></div>
+        <div class="spaces-nav">
+          <button id="spacesPrev" aria-label="Iepriekšējā telpa">◀</button>
+          <div class="progress" aria-hidden="true"><i id="spacesProgress"></i></div>
+          <button id="spacesNext" aria-label="Nākamā telpa">▶</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section story-section" id="story" aria-labelledby="story-title">
+    <div class="section-inner">
+      <h2 id="story-title">Celta no putekļiem, tagad no jauna</h2>
+      <p class="lead">Vietu pandēmijas laikā no nulles izveidoja daži aizrautīgi cilvēki, un ilgi to pazina kā “Jumts aizbraucis”. 2025. gads bija nemierīgs: jaunā komanda nodibināja jaunu uzņēmumu, nokārtoja licenci un sāka visu no sākuma.</p>
+      <div class="story-grid">
+        <div><h3>Ko darām</h3><p>Koncerti koncertzālē un pagalma saimniecības ēkās, sarunas pie ugunskura, grāmatas, galda spēles un zupa, kas vārīta svaigā gaisā.</p></div>
+        <div><h3>Kas top</h3><p>Pagalmā meistars mūrē picu krāsni. Ziemai sākta terase, un apkurei tiek labotas krāsnis, kamīni un skursteņi.</p></div>
+        <div><h3>Kā palīdzēt</h3><p>Nāc ciemos, atnes instrumentu, uzspēlē. Par aktuālajām talkām un ziedojumiem komanda raksta savā Facebook lapā.</p></div>
+      </div>
+      <div class="story-past">
+        <time datetime="2025-09-27">27.09.25</time>
+        <p>Atvērto durvju ballīte: ekskursijas pa “Jumta” telpām un koncerts ar Simonu Krastu.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section visit-section" id="visit" aria-labelledby="visit-title">
+    <div class="section-inner visit-info">
+      <h2 id="visit-title">Kā atrast</h2>
+      <p class="addr">Alekša iela 1</p>
+      <p class="lead">Sarkandaugava, Rīga, LV-1005. Ieeja no Duntes ielas puses.</p>
+      <dl>
+        <dt>P–C</dt><dd>16:00–24:00</dd>
+        <dt>Pk–Sv</dt><dd>12:00–24:00</dd>
+      </dl>
+      <p style="font-size:13px;color:var(--muted);margin-top:16px">Darba laiks ņemts no vecākiem avotiem un var būt mainījies. Pirms došanās pārbaudi Facebook.</p>
+      <p style="display:flex;flex-wrap:wrap;gap:10px;margin-top:24px">
+        <a class="gate .btn" href="https://www.facebook.com/kvjumts/" target="_blank" rel="noopener" style="background:var(--fire);border-color:var(--fire);color:var(--bg);padding:12px 24px;border-radius:99px;font:700 14px 'Space Grotesk',sans-serif">Pasākumi Facebook</a>
+        <a href="https://www.instagram.com/jumts.aizbraucis/" target="_blank" rel="noopener" style="padding:12px 24px;border:2px solid var(--fire2);border-radius:99px;font:700 14px 'Space Grotesk',sans-serif;color:var(--ink)">Instagram</a>
+        <a href="https://www.openstreetmap.org/search?query=Alek%C5%A1a%20iela%201%20R%C4%ABga" target="_blank" rel="noopener" style="padding:12px 24px;border:2px solid var(--fire2);border-radius:99px;font:700 14px 'Space Grotesk',sans-serif;color:var(--ink)">Karte</a>
+      </p>
+    </div>
+    <div class="visit-map" aria-label="Shēmatiska karte: Alekša iela un Duntes iela, ieeja no Duntes ielas" role="img">
+      <svg viewBox="0 0 400 400">
+        <rect width="400" height="400" fill="#2a1530"/>
+        <g stroke="#4a2d50" stroke-width="2" opacity=".5">
+          <path d="M0 80h400M0 160h400M0 240h400M0 320h400M80 0v400M160 0v400M240 0v400M320 0v400"/>
+        </g>
+        <path d="M-10 250 410 190" stroke="#b8a594" stroke-width="24" stroke-linecap="round"/>
+        <path d="M150 -10 230 410" stroke="#b8a594" stroke-width="20" stroke-linecap="round"/>
+        <text x="305" y="185" fill="#1a0c1d" font-family="Space Grotesk" font-weight="700" font-size="13" transform="rotate(-8 305 185)">Duntes iela</text>
+        <text x="175" y="95" fill="#1a0c1d" font-family="Space Grotesk" font-weight="700" font-size="13" transform="rotate(79 175 95)">Alekša iela</text>
+        <circle cx="200" cy="225" r="30" fill="#ff5a2e" opacity=".2"><animate attributeName="r" values="18;48;18" dur="2.4s" repeatCount="indefinite"/></circle>
+        <path d="M200 232c-14-18-22-28-22-38a22 22 0 0 1 44 0c0 10-8 20-22 38z" fill="#ff5a2e"/>
+        <circle cx="200" cy="194" r="8" fill="#1a0c1d"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="section rave-section" id="rave" aria-labelledby="rave-title">
+    <div class="section-inner">
+      <h2 id="rave-title">Te nav nekādas slepenas reivu istabas</h2>
+      <p class="lead">Un, ja būtu, tu par to neko nezinātu. Bet ja nu nospiestu šo pogu…</p>
+      <div id="equalizer" aria-hidden="true"></div>
+      <button class="rave-btn" id="raveBtn" aria-pressed="false">Ieslēgt pagrabu</button>
+      <p style="font-size:13px;color:var(--muted);margin-top:16px">Skaņa, mirgojoša gaisma, bassa vibrācija.</p>
+    </div>
+  </section>
+
+  <div class="gate" id="gate" role="dialog" aria-label="Ienāc Jumtā" aria-modal="true">
+    <div class="gate-inner">
+      <h2>Ienāc Jumtā</h2>
+      <button class="btn primary" id="gateEnter">Sākt ar skaņu</button>
+      <button class="skip" id="gateMute">Skatīties bez skaņas</button>
+    </div>
+  </div>
+
+  <div class="float-bar" id="floatBar" role="toolbar" aria-label="Ceļojuma vadība">
+    <button id="floatMusic" hidden>🔊 Ieslēgt mūziku</button>
+    <button id="floatDir">▼ Uz pagrabu</button>
+    <button id="floatTour" aria-pressed="false">▶ Turu sākšana</button>
+  </div>
+
+  <div class="countdown" id="countdown" hidden aria-live="polite">
+    <div class="countdown-inner">
+      <p>Jumts atpakaļ pēc</p>
+      <b id="countdownNum">5</b>
+    </div>
+  </div>
+
+  <div class="scroll-indicator" id="scrollIndicator" aria-hidden="true">
+    <div class="scroll-dot" data-label="Sākums"></div>
+    <div class="scroll-dot" data-label="Telpas"></div>
+    <div class="scroll-dot" data-label="Stāsts"></div>
+    <div class="scroll-dot" data-label="Atrast"></div>
+    <div class="scroll-dot" data-label="Pagrabs"></div>
+  </div>
+
+  <div class="cursor" id="cursor" aria-hidden="true"></div>
+
+  <footer>
+    Kultūrvieta “Jumts” · Alekša iela 1, Rīga · Šī ir neoficiāla koncepcija, radīta ar mīlestību un Three.js
+  </footer>
+</div>
+
+<!-- Three.js & GSAP from CDN -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+
+/* ============================================================
+   CONFIG & CONSTANTS
+============================================================ */
+const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const IS_MOBILE = /Mobi|Android/i.test(navigator.userAgent);
+const DPR = Math.min(IS_MOBILE ? 1.5 : 2, window.devicePixelRatio || 1);
+
+const COLORS = {
+  bg: 0x1a0c1d, bg2: 0x221028, bg3: 0x2a1530,
+  ink: 0xf3e6cf, dim: 0xb8a594, muted: 0x8a7566,
+  fire: 0xff5a2e, fire2: 0xff9f3a, fire3: 0xffcc66,
+  moss: 0x6db85c, wood: 0x5d3522, tin: 0x4a5a65,
+  glow: 0xff6a3d
+};
+
+const SPACES = [
+  {id:'bar', name:'Bārs', desc:'Vienkārši, labi dzērieni un bohēmiska kompānija pie letes.', icon:'🍻'},
+  {id:'yard', name:'Iekšpagalms', desc:'Liela sēta ar saimniecības ēkām, kur notiek lielākie koncerti.', icon:'🌳'},
+  {id:'garden', name:'Dārzs', desc:'Zaļais stūris siltajiem vakariem un sarunām zem kokiem.', icon:'🌿'},
+  {id:'lib', name:'Bibliotēka', desc:'Plaukti ar grāmatām, ko var lasīt uz vietas pie glāzes.', icon:'📚'},
+  {id:'fire', name:'Ugunskurs', desc:'Uguns vieta pagalmā, uz kuras reizēm vāra zupu.', icon:'🔥'},
+  {id:'hall', name:'Koncertzāle', desc:'Telpa muzikantiem, kas atbrauc ar ģitāru vai visu grupu.', icon:'🎵'},
+  {id:'games', name:'Galda spēles', desc:'Kauliņi, kārtis un spēles garajiem ziemas vakariem.', icon:'🎲'},
+  {id:'pizza', name:'Picu krāsns', desc:'Meistars to mūrē pagalmā. Drīz būs karsta.', icon:'🍕', soon:true}
+];
+
+/* ============================================================
+   THREE.JS SCENE SETUP
+============================================================ */
+const canvas = document.createElement('canvas');
+canvas.id = 'webgl';
+document.getElementById('app').prepend(canvas);
+
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, powerPreference:'high-performance'});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(DPR);
+renderer.setClearColor(COLORS.bg, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(COLORS.bg);
+scene.fog = new THREE.FogExp2(COLORS.bg, 0.008);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth/window.innerHeight, 0.1, 500);
+camera.position.set(0, 8, 22);
+
+// Controls (disabled for user, used for programmatic camera)
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.enablePan = false;
+controls.enableZoom = false;
+controls.enableRotate = false;
+controls.autoRotate = false;
+controls.target.set(0, 3.5, 0);
+
+/* ============================================================
+   POST PROCESSING
+============================================================ */
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.6, 0.4, 0.85
+);
+bloomPass.threshold = 0.3;
+bloomPass.strength = 0.8;
+bloomPass.radius = 0.6;
+composer.addPass(bloomPass);
+
+const fxaaPass = new ShaderPass(FXAAShader);
+fxaaPass.material.uniforms['resolution'].value.set(1/window.innerWidth, 1/window.innerHeight);
+composer.addPass(fxaaPass);
+
+/* ============================================================
+   MATERIALS
+============================================================ */
+const mats = {
+  wall: new THREE.MeshStandardMaterial({
+    color: 0x8a4b33, roughness: 0.9, metalness: 0.05,
+    map: createBoardTexture(), normalMap: createBoardNormal()
+  }),
+  roof: new THREE.MeshStandardMaterial({
+    color: 0x5b6b74, roughness: 0.4, metalness: 0.6,
+    envMapIntensity: 1.5
+  }),
+  roofDark: new THREE.MeshStandardMaterial({
+    color: 0x2e140d, roughness: 0.8, metalness: 0.1
+  }),
+  wood: new THREE.MeshStandardMaterial({
+    color: 0x6b3b2a, roughness: 0.85, metalness: 0.05
+  }),
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0xffb347, roughness: 0.05, metalness: 0.9,
+    transmission: 0.95, thickness: 0.5, clearcoat: 1,
+    clearcoatRoughness: 0.1, emissive: 0xff6a3d, emissiveIntensity: 0.6
+  }),
+  glassDim: new THREE.MeshPhysicalMaterial({
+    color: 0x3a1d40, roughness: 0.1, metalness: 0.8,
+    transmission: 0.9, thickness: 0.5, emissive: 0x2a1530, emissiveIntensity: 0.2
+  }),
+  ground: new THREE.MeshStandardMaterial({
+    color: 0x1a0c1d, roughness: 1, metalness: 0
+  }),
+  moss: new THREE.MeshStandardMaterial({
+    color: 0x4f6b45, roughness: 0.95, metalness: 0
+  }),
+  fireGlow: new THREE.MeshBasicMaterial({
+    color: 0xff6a3d, transparent: true, opacity: 0.8,
+    depthWrite: false, blending: THREE.AdditiveBlending
+  }),
+  ember: new THREE.MeshBasicMaterial({
+    color: 0xff6a3d, transparent: true, opacity: 1,
+    depthWrite: false, blending: THREE.AdditiveBlending
+  })
+};
+
+mats.wall.map.wrapS = mats.wall.map.wrapT = THREE.RepeatWrapping;
+mats.wall.map.repeat.set(20, 10);
+if (mats.wall.normalMap) {
+  mats.wall.normalMap.wrapS = mats.wall.normalMap.wrapT = THREE.RepeatWrapping;
+  mats.wall.normalMap.repeat.set(20, 10);
+}
+
+function createBoardTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  // Base wood color
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, '#8a4b33');
+  grad.addColorStop(1, '#4a2419');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  // Board lines
+  ctx.strokeStyle = '#2e140d';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, y + Math.random() * 3);
+    ctx.lineTo(size, y + Math.random() * 3);
+    ctx.stroke();
+  }
+  // Vertical grain
+  ctx.strokeStyle = '#3a1d40';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < size; x += 14) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + Math.sin(x * 0.1) * 5, size);
+    ctx.stroke();
+  }
+  // Knots
+  ctx.fillStyle = '#2e140d';
+  for (let i = 0; i < 12; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 3 + Math.random() * 6;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBoardNormal() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  // Normal map - flat with subtle grain
+  ctx.fillStyle = '#8080ff';
+  ctx.fillRect(0, 0, size, size);
+  // Subtle board grooves
+  ctx.strokeStyle = '#8080e0';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < size; y += 40) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* ============================================================
+   HOUSE BUILDING
+============================================================ */
+const houseGroup = new THREE.Group();
+houseGroup.position.y = 0;
+scene.add(houseGroup);
+
+// Ground plane
+const groundGeo = new THREE.CircleGeometry(60, 64);
+const ground = new THREE.Mesh(groundGeo, mats.ground);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+houseGroup.add(ground);
+
+// Shadow catcher
+const shadowGeo = new THREE.CircleGeometry(40, 32);
+const shadowMat = new THREE.MeshBasicMaterial({color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false});
+const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+shadow.rotation.x = -Math.PI / 2;
+shadow.position.y = 0.01;
+houseGroup.add(shadow);
+
+// Main house body
+const houseBody = new THREE.Group();
+houseGroup.add(houseBody);
+
+// Walls
+const wallGeo = new THREE.BoxGeometry(18, 10.5, 12);
+const walls = new THREE.Mesh(wallGeo, mats.wall);
+walls.position.set(0, 5.25, 0);
+walls.castShadow = true;
+walls.receiveShadow = true;
+houseBody.add(walls);
+
+// Wall top trim
+const trimGeo = new THREE.BoxGeometry(18.2, 0.4, 12.2);
+const trim = new THREE.Mesh(trimGeo, mats.wood);
+trim.position.set(0, 10.5, 0);
+trim.castShadow = true;
+houseBody.add(trim);
+
+// Windows
+const winPositions = [
+  [-5.5, 7, 6.05], [0, 7, 6.05], [5.5, 7, 6.05],  // front upper
+  [-5.5, 3, 6.05], [0, 3, 6.05], [5.5, 3, 6.05],  // front lower
+  [6.05, 7, -3], [6.05, 3, -3],  // right side
+  [-6.05, 7, -3], [-6.05, 3, -3], // left side
+  [0, 7, -6.05], [0, 3, -6.05]   // back
+];
+const winGeo = new THREE.BoxGeometry(3, 3.5, 0.15);
+winPositions.forEach(([x, y, z], i) => {
+  const win = new THREE.Mesh(winGeo, i % 3 === 0 ? mats.glassDim : mats.glass);
+  win.position.set(x, y, z);
+  win.castShadow = true;
+  houseBody.add(win);
+  // Window frames
+  const frameGeo = new THREE.BoxGeometry(3.2, 3.7, 0.2);
+  const frame = new THREE.Mesh(frameGeo, mats.wood);
+  frame.position.set(x, y, z);
+  houseBody.add(frame);
+});
+
+// Cross muntins
+winPositions.forEach(([x, y, z]) => {
+  const vGeo = new THREE.BoxGeometry(0.1, 3.5, 0.2);
+  const vMuntin = new THREE.Mesh(vGeo, mats.wood);
+  vMuntin.position.set(x, y, z);
+  houseBody.add(vMuntin);
+  const hGeo = new THREE.BoxGeometry(3.2, 0.1, 0.2);
+  const hMuntin = new THREE.Mesh(hGeo, mats.wood);
+  hMuntin.position.set(x, y, z);
+  houseBody.add(hMuntin);
+});
+
+// Front door
+const doorGeo = new THREE.BoxGeometry(2.2, 5.5, 0.2);
+const door = new THREE.Mesh(doorGeo, mats.wood);
+door.position.set(0, 2.75, 6.1);
+houseBody.add(door);
+const doorKnob = new THREE.Mesh(
+  new THREE.SphereGeometry(0.15, 8, 8),
+  new THREE.MeshStandardMaterial({color: 0xffb347, metalness: 1, roughness: 0.2})
+);
+doorKnob.position.set(0.8, 2.75, 6.2);
+houseBody.add(doorKnob);
+
+// Chimney
+const chimneyGeo = new THREE.BoxGeometry(1.8, 6, 1.8);
+const chimney = new THREE.Mesh(chimneyGeo, new THREE.MeshStandardMaterial({
+  color: 0x3a2a2a, roughness: 0.9, metalness: 0.1,
+  map: createBoardTexture()
+}));
+chimney.position.set(6.5, 13, -2);
+chimney.castShadow = true;
+houseBody.add(chimney);
+
+// Chimney top
+const chimneyTopGeo = new THREE.BoxGeometry(2.2, 0.5, 2.2);
+const chimneyTop = new THREE.Mesh(chimneyTopGeo, mats.wood);
+chimneyTop.position.set(6.5, 16.25, -2);
+houseBody.add(chimneyTop);
+
+// ROOF - the star of the show
+const roofGroup = new THREE.Group();
+roofGroup.position.set(0, 10.5, 0);
+houseGroup.add(roofGroup);
+
+// Main roof
+const roofGeo = new THREE.ConeGeometry(12.5, 7, 4);
+roofGeo.rotateY(Math.PI / 4);
+const roof = new THREE.Mesh(roofGeo, mats.roof);
+roof.position.y = 3.5;
+roof.castShadow = true;
+roof.receiveShadow = true;
+roofGroup.add(roof);
+
+// Roof ridge
+const ridgeGeo = new THREE.BoxGeometry(0.3, 7.5, 0.3);
+const ridge = new THREE.Mesh(ridgeGeo, mats.roofDark);
+ridge.position.set(0, 3.5, 0);
+roofGroup.add(ridge);
+
+// Roof tiles detail
+for (let row = 0; row < 5; row++) {
+  for (let side = 0; side < 4; side++) {
+    const tileGeo = new THREE.BoxGeometry(5.5, 0.15, 1.2);
+    const tile = new THREE.Mesh(tileGeo, new THREE.MeshStandardMaterial({
+      color: 0x46545c, roughness: 0.5, metalness: 0.4
+    }));
+    const angle = side * Math.PI / 2 + Math.PI / 4;
+    const r = 6 - row * 1.1;
+    tile.position.set(
+      Math.sin(angle) * r,
+      0.5 + row * 1.3,
+      Math.cos(angle) * r
+    );
+    tile.rotation.y = angle;
+    roofGroup.add(tile);
+  }
+}
+
+// Dormer window on roof
+const dormerGeo = new THREE.BoxGeometry(3, 2.5, 2.5);
+const dormer = new THREE.Mesh(dormerGeo, mats.wall);
+dormer.position.set(0, 5.5, -7);
+dormer.castShadow = true;
+roofGroup.add(dormer);
+const dormerRoofGeo = new THREE.ConeGeometry(2, 1, 4);
+dormerRoofGeo.rotateY(Math.PI / 4);
+const dormerRoof = new THREE.Mesh(dormerRoofGeo, mats.roof);
+dormerRoof.position.set(0, 7, -7);
+roofGroup.add(dormerRoof);
+const dormerWinGeo = new THREE.BoxGeometry(1.8, 1.5, 0.1);
+const dormerWin = new THREE.Mesh(dormerWinGeo, mats.glass);
+dormerWin.position.set(0, 5.5, -8.3);
+roofGroup.add(dormerWin);
+
+// Side shed
+const shedGeo = new THREE.BoxGeometry(6, 5.5, 5);
+const shed = new THREE.Mesh(shedGeo, mats.wall);
+shed.position.set(-12, 2.75, -6);
+shed.castShadow = true;
+shed.receiveShadow = true;
+houseBody.add(shed);
+const shedRoofGeo = new THREE.BoxGeometry(6.4, 0.3, 5.4);
+const shedRoof = new THREE.Mesh(shedRoofGeo, mats.roofDark);
+shedRoof.position.set(-12, 5.65, -6);
+houseBody.add(shedRoof);
+const shedWinGeo = new THREE.BoxGeometry(1.5, 1.5, 0.1);
+const shedWin = new THREE.Mesh(shedWinGeo, mats.glass);
+shedWin.position.set(-12, 3.5, -8.6);
+houseBody.add(shedWin);
+
+// Tree
+const treeGroup = new THREE.Group();
+treeGroup.position.set(22, 0, 10);
+houseGroup.add(treeGroup);
+const trunkGeo = new THREE.CylinderGeometry(0.5, 0.8, 8, 8);
+const trunk = new THREE.Mesh(trunkGeo, new THREE.MeshStandardMaterial({color: 0x2e140d, roughness: 0.95}));
+trunk.position.y = 4;
+trunk.castShadow = true;
+treeGroup.add(trunk);
+for (let i = 0; i < 4; i++) {
+  const foliageGeo = new THREE.SphereGeometry(3.5 - i * 0.5, 16, 12);
+  const foliage = new THREE.Mesh(foliageGeo, mats.moss);
+  foliage.position.set(0, 8 + i * 2.2, 0);
+  foliage.castShadow = true;
+  foliage.scale.y = 0.8;
+  treeGroup.add(foliage);
+}
+
+// Fire pit
+const firePitGroup = new THREE.Group();
+firePitGroup.position.set(-16, 0.1, 8);
+houseGroup.add(firePitGroup);
+
+const pitGeo = new THREE.CylinderGeometry(3.5, 3.5, 0.5, 32);
+const pit = new THREE.Mesh(pitGeo, new THREE.MeshStandardMaterial({color: 0x1a0c1d, roughness: 1}));
+firePitGroup.add(pit);
+
+const pitRingGeo = new THREE.TorusGeometry(3.5, 0.3, 8, 32);
+const pitRing = new THREE.Mesh(pitRingGeo, mats.wood);
+pitRing.rotation.x = -Math.PI / 2;
+pitRing.position.y = 0.25;
+firePitGroup.add(pitRing);
+
+// Fire logs
+for (let i = 0; i < 5; i++) {
+  const logGeo = new THREE.CylinderGeometry(0.25, 0.25, 2.5, 8);
+  const log = new THREE.Mesh(logGeo, new THREE.MeshStandardMaterial({color: 0x2e140d, roughness: 0.9}));
+  const angle = (i / 5) * Math.PI * 2;
+  log.position.set(Math.sin(angle) * 1.2, 1.25, Math.cos(angle) * 1.2);
+  log.rotation.z = Math.PI / 2;
+  log.rotation.y = angle + Math.PI / 2;
+  firePitGroup.add(log);
+}
+
+// Fire light
+const fireLight = new THREE.PointLight(0xff5a2e, 2, 15, 2);
+fireLight.position.set(-16, 2, 8);
+fireLight.castShadow = true;
+fireLight.shadow.mapSize.set(256, 256);
+scene.add(fireLight);
+
+// Fire flicker animation
+let firePhase = 0;
+
+/* ============================================================
+   PARTICLE SYSTEMS
+============================================================ */
+// Embers from fire pit
+const emberCount = 150;
+const emberGeo = new THREE.BufferGeometry();
+const emberPositions = new Float32Array(emberCount * 3);
+const emberSizes = new Float32Array(emberCount);
+const emberLifes = new Float32Array(emberCount);
+const emberVelocities = new Float32Array(emberCount * 3);
+const emberColors = new Float32Array(emberCount * 3);
+
+for (let i = 0; i < emberCount; i++) {
+  resetEmber(i);
+}
+
+emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+emberGeo.setAttribute('size', new THREE.BufferAttribute(emberSizes, 1));
+emberGeo.setAttribute('life', new THREE.BufferAttribute(emberLifes, 1));
+emberGeo.setAttribute('velocity', new THREE.BufferAttribute(emberVelocities, 3));
+emberGeo.setAttribute('color', new THREE.BufferAttribute(emberColors, 3));
+
+const emberMaterial = new THREE.PointsMaterial({
+  size: 0.3, vertexColors: true, transparent: true,
+  opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+  sizeAttenuation: true
+});
+
+const embers = new THREE.Points(emberGeo, emberMaterial);
+scene.add(embers);
+
+function resetEmber(i) {
+  const spread = 1.5;
+  emberPositions[i * 3] = -16 + (Math.random() - 0.5) * spread;
+  emberPositions[i * 3 + 1] = 0.5 + Math.random() * 1.5;
+  emberPositions[i * 3 + 2] = 8 + (Math.random() - 0.5) * spread;
+  emberSizes[i] = 0.15 + Math.random() * 0.25;
+  emberLifes[i] = 1.0;
+  emberVelocities[i * 3] = (Math.random() - 0.5) * 0.8;
+  emberVelocities[i * 3 + 1] = 0.5 + Math.random() * 1.5;
+  emberVelocities[i * 3 + 2] = (Math.random() - 0.5) * 0.8;
+  const colorChoice = Math.random();
+  if (colorChoice < 0.4) { emberColors[i*3]=1; emberColors[i*3+1]=0.35; emberColors[i*3+2]=0.1; }
+  else if (colorChoice < 0.7) { emberColors[i*3]=1; emberColors[i*3+1]=0.6; emberColors[i*3+2]=0.2; }
+  else { emberColors[i*3]=1; emberColors[i*3+1]=0.8; emberColors[i*3+2]=0.4; }
+}
+
+// Cursor trail particles
+const trailCount = 80;
+const trailGeo = new THREE.BufferGeometry();
+const trailPositions = new Float32Array(trailCount * 3);
+const trailSizes = new Float32Array(trailCount);
+const trailAlphas = new Float32Array(trailCount);
+const trailColors = new Float32Array(trailCount * 3);
+
+for (let i = 0; i < trailCount; i++) {
+  trailPositions[i * 3] = -999;
+  trailPositions[i * 3 + 1] = -999;
+  trailPositions[i * 3 + 2] = -999;
+  trailSizes[i] = 0.2 + Math.random() * 0.3;
+  trailAlphas[i] = 0;
+  trailColors[i * 3] = 1;
+  trailColors[i * 3 + 1] = 0.4 + Math.random() * 0.4;
+  trailColors[i * 3 + 2] = 0.1;
+}
+
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
+trailGeo.setAttribute('size', new THREE.BufferAttribute(trailSizes, 1));
+trailGeo.setAttribute('alpha', new THREE.BufferAttribute(trailAlphas, 1));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(trailColors, 3));
+
+const trailMaterial = new THREE.PointsMaterial({
+  size: 0.4, vertexColors: true, transparent: true,
+  opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending,
+  sizeAttenuation: true, alphaTest: 0.01
+});
+
+const trail = new THREE.Points(trailGeo, trailMaterial);
+scene.add(trail);
+
+let trailIndex = 0;
+let lastTrailPos = new THREE.Vector3(-999, -999, -999);
+
+/* ============================================================
+   LIGHTING
+============================================================ */
+// Ambient
+const ambient = new THREE.AmbientLight(0x3a2d3f, 0.6);
+scene.add(ambient);
+
+// Moon light
+const moonLight = new THREE.DirectionalLight(0xfff7e0, 0.4);
+moonLight.position.set(30, 50, 20);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.camera.near = 1;
+moonLight.shadow.camera.far = 150;
+moonLight.shadow.camera.left = -50;
+moonLight.shadow.camera.right = 50;
+moonLight.shadow.camera.top = 50;
+moonLight.shadow.camera.bottom = -50;
+moonLight.shadow.bias = -0.0005;
+scene.add(moonLight);
+
+// Moon glow sprite
+const moonSpriteMat = new THREE.SpriteMaterial({
+  map: createGlowTexture(), color: 0xfff7e0, transparent: true,
+  opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending
+});
+const moonSprite = new THREE.Sprite(moonSpriteMat);
+moonSprite.scale.set(30, 30, 30);
+moonSprite.position.set(30, 40, -20);
+scene.add(moonSprite);
+
+// Stars
+const starGeo = new THREE.BufferGeometry();
+const starCount = 800;
+const starPositions = new Float32Array(starCount * 3);
+const starSizes = new Float32Array(starCount);
+const starOpacities = new Float32Array(starCount);
+for (let i = 0; i < starCount; i++) {
+  const radius = 80 + Math.random() * 40;
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.acos(2 * Math.random() - 1) * 0.6; // upper hemisphere
+  starPositions[i*3] = Math.sin(phi) * Math.cos(theta) * radius;
+  starPositions[i*3+1] = Math.cos(phi) * radius + 20;
+  starPositions[i*3+2] = Math.sin(phi) * Math.sin(theta) * radius - 30;
+  starSizes[i] = 0.1 + Math.random() * 0.3;
+  starOpacities[i] = 0.3 + Math.random() * 0.7;
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+starGeo.setAttribute('size', new THREE.BufferAttribute(starSizes, 1));
+starGeo.setAttribute('opacity', new THREE.BufferAttribute(starOpacities, 1));
+const starMat = new THREE.PointsMaterial({
+  color: 0xf3e6cf, size: 0.5, transparent: true,
+  vertexColors: false, depthWrite: false, blending: THREE.AdditiveBlending,
+  sizeAttenuation: true
+});
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// Window lights
+const windowLights = [];
+winPositions.slice(0, 6).forEach(([x, y, z], i) => {
+  const light = new THREE.PointLight(i % 2 === 0 ? 0xffb347 : 0xf3e6cf, 0.8, 8, 2);
+  light.position.set(x, y, z - 0.5);
+  houseBody.add(light);
+  windowLights.push(light);
+});
+
+// Dormer light
+const dormerLight = new THREE.PointLight(0xff6a3d, 0.6, 6, 2);
+dormerLight.position.set(0, 5.5, -7.5);
+roofGroup.add(dormerLight);
+
+/* ============================================================
+   SKYBOX / ENVIRONMENT
+============================================================ */
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+pmremGenerator.compileEquirectangularShader();
+const envScene = new THREE.Scene();
+envScene.background = new THREE.Color(COLORS.bg);
+// Simple gradient sky
+const skyGeo = new THREE.SphereGeometry(200, 32, 16);
+const skyMat = new THREE.MeshBasicMaterial({
+  color: COLORS.bg, side: THREE.BackSide, fog: false
+});
+const sky = new THREE.Mesh(skyGeo, skyMat);
+envScene.add(sky);
+const envMap = pmremGenerator.fromScene(envScene).texture;
+scene.environment = envMap;
+mats.roof.envMap = envMap;
+mats.glass.envMap = envMap;
+mats.glassDim.envMap = envMap;
+
+function createGlowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size/2);
+  grad.addColorStop(0, 'rgba(255,247,224,1)');
+  grad.addColorStop(0.5, 'rgba(243,230,207,0.5)');
+  grad.addColorStop(1, 'rgba(217,195,160,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(canvas);
+}
+
+/* ============================================================
+   ROOF ANIMATION STATE
+============================================================ */
+let roofLaunched = false;
+let roofLaunchTime = 0;
+let roofProgress = 0; // 0 to 1 based on scroll
+const roofOriginalPos = new THREE.Vector3(0, 3.5, 0);
+const roofOriginalRot = new THREE.Euler(0, 0, 0);
+
+/* ============================================================
+   CAMERA ANIMATION / SCROLL HANDLING
+============================================================ */
+const sections = [
+  {id: 'hero', start: 0, end: 1, y: 8, z: 22, targetY: 3.5},
+  {id: 'spaces', start: 1, end: 2.5, y: 6, z: 18, targetY: 3},
+  {id: 'story', start: 2.5, end: 3.5, y: 5, z: 15, targetY: 2},
+  {id: 'visit', start: 3.5, end: 4.5, y: 7, z: 20, targetY: 3},
+  {id: 'rave', start: 4.5, end: 5.5, y: 4, z: 12, targetY: 1}
+];
+
+let currentSection = 0;
+let scrollProgress = 0;
+let targetCameraPos = new THREE.Vector3();
+let targetCameraTarget = new THREE.Vector3();
+
+function updateCameraFromScroll() {
+  const maxScroll = document.body.scrollHeight - window.innerHeight;
+  const scrollY = window.scrollY;
+  scrollProgress = Math.min(1, Math.max(0, scrollY / maxScroll));
+  const totalSections = sections.length;
+  const sectionProgress = scrollProgress * totalSections;
+  currentSection = Math.min(totalSections - 1, Math.floor(sectionProgress));
+  const localProgress = sectionProgress - currentSection;
+  
+  const sec = sections[currentSection];
+  const nextSec = sections[Math.min(currentSection + 1, totalSections - 1)];
+  
+  // Interpolate camera position
+  targetCameraPos.set(
+    THREE.MathUtils.lerp(sec.z, nextSec.z, localProgress),
+    THREE.MathUtils.lerp(sec.y, nextSec.y, localProgress),
+    THREE.MathUtils.lerp(sec.z, nextSec.z, localProgress)
+  );
+  // Keep camera at fixed distance, just change angle/height
+  targetCameraPos.set(0, sec.y + (nextSec.y - sec.y) * localProgress, sec.z + (nextSec.z - sec.z) * localProgress);
+  targetCameraTarget.set(0, sec.targetY + (nextSec.targetY - sec.targetY) * localProgress, 0);
+  
+  // Roof progress for first section
+  if (currentSection === 0) {
+    roofProgress = Math.min(1, Math.max(0, scrollY / (window.innerHeight * 0.8)));
+  } else {
+    roofProgress = 1;
+  }
+  
+  updateScrollIndicator();
+}
+
+function updateScrollIndicator() {
+  const dots = document.querySelectorAll('.scroll-dot');
+  dots.forEach((dot, i) => {
+    dot.classList.toggle('active', i === currentSection);
+  });
+}
+
+/* ============================================================
+   UI INTERACTIONS
+============================================================ */
+// Hero title letter flee
+const heroTitle = document.getElementById('heroTitle');
+const heroLetters = 'JUMTS'.split('').map(c => {
+  const span = document.createElement('span');
+  span.textContent = c;
+  span.style.display = 'inline-block';
+  span.style.willChange = 'transform';
+  return span;
+});
+heroTitle.innerHTML = '';
+heroLetters.forEach(s => heroTitle.appendChild(s));
+
+let mouseX = -9999, mouseY = -9999;
+let letterOffsets = heroLetters.map(() => ({x:0, y:0, r:0, s:1}));
+
+document.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') {
+    mouseX = e.clientX;
+    mouseY = e.clientY;
+  }
+});
+
+// Custom cursor
+const cursorEl = document.getElementById('cursor');
+let cursorX = -9999, cursorY = -9999;
+let cursorTargetX = -9999, cursorTargetY = -9999;
+let cursorScale = 1;
+let hasMouse = false;
+
+document.addEventListener('mousemove', e => {
+  hasMouse = true;
+  cursorTargetX = e.clientX;
+  cursorTargetY = e.clientY;
+  cursorEl.style.opacity = '1';
+});
+
+document.addEventListener('mouseleave', () => {
+  cursorEl.style.opacity = '0';
+});
+
+document.addEventListener('mousedown', () => cursorEl.classList.add('click'));
+document.addEventListener('mouseup', () => cursorEl.classList.remove('click'));
+
+function animateCursor() {
+  cursorX += (cursorTargetX - cursorX) * 0.2;
+  cursorY += (cursorTargetY - cursorY) * 0.2;
+  cursorEl.style.transform = `translate(${cursorX}px, ${cursorY}px)`;
+  requestAnimationFrame(animateCursor);
+}
+if (!REDUCED) animateCursor();
+
+// Roof badge
+const roofBadge = document.getElementById('roofBadge');
+
+// Spaces rail
+const spacesTrack = document.getElementById('spacesTrack');
+const spacesProgress = document.getElementById('spacesProgress');
+let spacesTravel = 0;
+
+SPACES.forEach((space, i) => {
+  const card = document.createElement('article');
+  card.className = 'space-card' + (space.soon ? ' soon' : '');
+  card.setAttribute('role', 'listitem');
+  card.tabIndex = 0;
+  card.innerHTML = `
+    <svg viewBox="0 0 300 170" aria-hidden="true">${getSpaceIcon(space.id)}</svg>
+    <h3>${space.name}</h3>
+    <p>${space.desc}</p>
+    ${space.soon ? '<span class="badge">DRĪZ</span>' : ''}
+  `;
+  spacesTrack.appendChild(card);
+  
+  // 3D tilt on hover
+  card.addEventListener('pointermove', e => {
+    if (REDUCED) return;
+    const rect = card.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    card.style.transform = `rotateY(${x * 20}deg) rotateX(${-y * 20}deg) scale(1.02) translateZ(10px)`;
+  });
+  card.addEventListener('pointerleave', () => {
+    card.style.transform = '';
+  });
+});
+
+function getSpaceIcon(id) {
+  const icons = {
+    bar: `<rect x="30" y="100" width="240" height="40" rx="8" fill="#6b3b2a"/><rect x="70" y="40" width="24" height="60" rx="6" fill="#7fa36b"/><rect x="110" y="50" width="28" height="50" rx="6" fill="#ff6a3d"/><path d="M180 55h50l-10 60h-30z" fill="#f3e6cf" opacity=".85"/><path d="M185 65h40" stroke="#ffb347" stroke-width="12"/>`,
+    yard: `<rect x="10" y="110" width="280" height="30" fill="#4f6b45"/><path d="M30 110V50l50-35 50 35v60z" fill="#8a4b33"/><path d="M180 110V40l60-35 60 35v70z" fill="#6b3b2a"/><circle cx="160" cx="130" r="10" fill="#ffb347"/>`,
+    garden: `<path d="M150 150V60" stroke="#6b3b2a" stroke-width="12"/><circle cx="150" cy="50" r="50" fill="#7fa36b"/><circle cx="80" cy="120" r="30" fill="#4f6b45"/><circle cx="225" cy="115" r="35" fill="#4f6b45"/><circle cx="130" cy="40" r="8" fill="#ff6a3d"/><circle cx="175" cy="65" r="8" fill="#ff6a3d"/>`,
+    lib: `<g><rect x="40" y="30" width="30" height="120" fill="#7fa36b"/><rect x="75" y="45" width="22" height="105" fill="#f3e6cf"/><rect x="102" y="20" width="35" height="130" fill="#ff6a3d"/><rect x="142" y="40" width="25" height="110" fill="#ffb347"/><rect x="175" y="35" width="32" height="115" fill="#6b3b2a" transform="rotate(10 191 150)"/><rect x="30" y="150" width="240" height="10" fill="#cdb9a6"/></g>`,
+    fire: `<ellipse cx="150" cy="135" rx="90" ry="14" fill="#2e140d"/><path d="M100 130q50-120 50-120q15 70 50 120z" fill="#ff6a3d"/><path d="M125 130q25-70 25-70q10 40 28 70z" fill="#ffb347"/><path d="M85 140l130-20M85 122l130 20" stroke="#6b3b2a" stroke-width="12"/>`,
+    hall: `<rect x="20" y="110" width="260" height="30" fill="#6b3b2a"/><circle cx="110" cy="70" r="42" fill="#2e140d"/><circle cx="110" cy="70" r="18" fill="#cdb9a6"/><path d="M200 105V30l50-12v70" stroke="#f3e6cf" stroke-width="8" fill="none"/><circle cx="195" cy="105" r="14" fill="#f3e6cf"/><circle cx="235" cy="85" r="14" fill="#f3e6cf"/>`,
+    games: `<rect x="60" y="30" width="120" height="120" rx="12" fill="#f3e6cf" transform="rotate(-12 120 90)"/><circle cx="90" cy="60" r="10" fill="#2a1530"/><circle cx="160" cy="120" r="10" fill="#2a1530"/><circle cx="125" cy="90" r="10" fill="#2a1530"/><rect x="190" y="70" width="80" height="80" rx="10" fill="#ff6a3d" transform="rotate(16 230 110)"/><circle cx="230" cy="110" r="9" fill="#2a1530"/>`,
+    pizza: `<path d="M40 140V90a100 80 0 0 1 200 0v50z" fill="#8a4b33"/><path d="M90 140v-40a50 40 0 0 1 100 0v40z" fill="#2e140d"/><path d="M115 140q30-50 30-50q10 30 30 50z" fill="#ff6a3d"/><g fill="#6b3b2a"><rect x="60" y="85" width="22" height="12"/><rect x="220" y="85" width="22" height="12"/><rect x="140" y="30" width="22" height="12"/></g>`
+  };
+  return icons[id] || icons.bar;
+}
+
+// Spaces navigation
+const spacesPrev = document.getElementById('spacesPrev');
+const spacesNext = document.getElementById('spacesNext');
+
+function updateSpacesNav() {
+  const trackWidth = spacesTrack.scrollWidth;
+  const containerWidth = spacesTrack.parentElement.clientWidth;
+  spacesTravel = Math.max(0, trackWidth - containerWidth);
+  const section = document.getElementById('spaces');
+  const rect = section.getBoundingClientRect();
+  const progress = Math.min(1, Math.max(0, -rect.top / (section.offsetHeight - window.innerHeight)));
+  spacesTrack.style.transform = `translateX(${-progress * spacesTravel}px)`;
+  spacesProgress.style.width = `${progress * 100}%`;
+}
+
+spacesPrev.onclick = () => scrollSpaces(-1);
+spacesNext.onclick = () => scrollSpaces(1);
+
+function scrollSpaces(dir) {
+  const card = spacesTrack.firstElementChild;
+  if (!card) return;
+  const step = (card.offsetWidth + 20) * 2.2;
+  const section = document.getElementById('spaces');
+  const currentScroll = -section.getBoundingClientRect().top;
+  const targetScroll = currentScroll + dir * step;
+  const maxScroll = section.offsetHeight - window.innerHeight;
+  window.scrollTo({top: section.offsetTop + Math.min(maxScroll, Math.max(0, targetScroll)), behavior: REDUCED ? 'auto' : 'smooth'});
+}
+
+// Rave mode
+let raveActive = false;
+let audioCtx = null;
+let analyser = null;
+let raveInterval = null;
+const eqBars = [];
+const raveBtn = document.getElementById('raveBtn');
+const eqContainer = document.getElementById('equalizer');
+
+for (let i = 0; i < 40; i++) {
+  const bar = document.createElement('i');
+  bar.style.background = `hsl(${15 + i * 8}, 95%, 55%)`;
+  eqContainer.appendChild(bar);
+  eqBars.push(bar);
+}
+
+async function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 128;
+  const gain = audioCtx.createGain();
+  gain.gain.value = 0.4;
+  analyser.connect(gain).connect(audioCtx.destination);
+}
+
+function scheduleBeat() {
+  if (!audioCtx || !analyser) return;
+  const t = audioCtx.currentTime + 0.05;
+  // Kick
+  if (Math.random() < 0.5) {
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(40, t + 0.15);
+    g.gain.setValueAtTime(1, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    osc.connect(g).connect(analyser);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+  // Hi-hat
+  if (Math.random() < 0.3) {
+    const buffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.05, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = audioCtx.createBufferSource();
+    const filter = audioCtx.createBiquadFilter();
+    const g = audioCtx.createGain();
+    src.buffer = buffer;
+    filter.type = 'highpass';
+    filter.frequency.value = 7000;
+    g.gain.value = 0.2;
+    src.connect(filter).connect(g).connect(analyser);
+    src.start(t);
+  }
+  // Bass
+  const bassNotes = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
+  const note = bassNotes[Math.floor(Math.random() * bassNotes.length)];
+  const bassOsc = audioCtx.createOscillator();
+  const bassG = audioCtx.createGain();
+  bassOsc.type = 'sawtooth';
+  bassOsc.frequency.value = note;
+  bassG.gain.setValueAtTime(0.15, t);
+  bassG.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+  bassOsc.connect(bassG).connect(analyser);
+  bassOsc.start(t);
+  bassOsc.stop(t + 0.25);
+}
+
+function drawEqualizer() {
+  if (!raveActive || !analyser) return;
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(data);
+  eqBars.forEach((bar, i) => {
+    const val = data[i * 2] / 255;
+    bar.style.transform = `scaleY(${0.05 + val * 0.95})`;
+  });
+  requestAnimationFrame(drawEqualizer);
+}
+
+async function toggleRave() {
+  await initAudio();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  
+  raveActive = !raveActive;
+  raveBtn.setAttribute('aria-pressed', raveActive);
+  raveBtn.textContent = raveActive ? 'Izslēgt pagrabu' : 'Ieslēgt pagrabu';
+  raveBtn.classList.toggle('active', raveActive);
+  document.body.classList.toggle('raving', raveActive && !REDUCED);
+  
+  if (raveActive) {
+    raveInterval = setInterval(scheduleBeat, 1000 / (128 / 60) / 2);
+    drawEqualizer();
+    // Burst embers
+    for (let i = 0; i < 80; i++) resetEmber(i);
+  } else {
+    clearInterval(raveInterval);
+    eqBars.forEach(b => b.style.transform = 'scaleY(0.05)');
+  }
+}
+
+raveBtn.onclick = toggleRave;
+
+// Gate modal
+const gate = document.getElementById('gate');
+const gateEnter = document.getElementById('gateEnter');
+const gateMute = document.getElementById('gateMute');
+let gateClosed = false;
+
+gateEnter.onclick = async () => {
+  gate.classList.add('hidden');
+  gateClosed = true;
+  await initAudio();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  startAutoTour(6000);
+};
+
+gateMute.onclick = () => {
+  gate.classList.add('hidden');
+  gateClosed = true;
+  startAutoTour(6000);
+};
+
+// Auto-close gate after 10s
+setTimeout(() => {
+  if (!gateClosed) {
+    gate.classList.add('hidden');
+    gateClosed = true;
+    document.getElementById('floatMusic').hidden = false;
+    startAutoTour(8000);
+  }
+}, 10000);
+
+// Float bar
+const floatMusic = document.getElementById('floatMusic');
+const floatDir = document.getElementById('floatDir');
+const floatTour = document.getElementById('floatTour');
+
+floatMusic.onclick = toggleRave;
+floatDir.onclick = () => toggleTourDirection();
+floatTour.onclick = () => toggleAutoTour();
+
+// Countdown
+const countdown = document.getElementById('countdown');
+const countdownNum = document.getElementById('countdownNum');
+let countdownActive = false;
+let countdownEnd = 0;
+
+function showCountdown(seconds) {
+  countdownActive = true;
+  countdownEnd = performance.now() + seconds * 1000;
+  countdown.hidden = false;
+  countdown.classList.add('visible');
+  updateCountdown();
+}
+
+function hideCountdown() {
+  countdownActive = false;
+  countdown.classList.remove('visible');
+  setTimeout(() => countdown.hidden = true, 400);
+}
+
+function updateCountdown() {
+  if (!countdownActive) return;
+  const remaining = Math.ceil((countdownEnd - performance.now()) / 1000);
+  if (remaining <= 0) {
+    hideCountdown();
+    return;
+  }
+  countdownNum.textContent = remaining;
+  requestAnimationFrame(updateCountdown);
+}
+
+/* ============================================================
+   AUTO TOUR
+============================================================ */
+let autoTour = false;
+let tourDirection = 1; // 1 = down, -1 = up
+let tourPhase = 'move'; // move, pause, countdown
+let tourHoldUntil = 0;
+let tourLastTime = 0;
+let tourAccumulator = 0;
+let tourStopsDone = new Set();
+let firstPass = true;
+let raveFired = false;
+
+function startAutoTour(holdMs = 0) {
+  if (autoTour) return;
+  autoTour = true;
+  tourDirection = 1;
+  tourPhase = 'move';
+  tourHoldUntil = performance.now() + holdMs;
+  tourLastTime = performance.now();
+  tourAccumulator = 0;
+  tourStopsDone.clear();
+  firstPass = true;
+  raveFired = false;
+  document.documentElement.style.scrollBehavior = 'auto';
+  floatTour.textContent = '⏸ Pauze';
+  floatTour.setAttribute('aria-pressed', 'true');
+  requestAnimationFrame(autoTourLoop);
+}
+
+function stopAutoTour() {
+  autoTour = false;
+  document.documentElement.style.scrollBehavior = '';
+  hideCountdown();
+  floatTour.textContent = '▶ Turu sākšana';
+  floatTour.setAttribute('aria-pressed', 'false');
+}
+
+function toggleAutoTour() {
+  if (autoTour) stopAutoTour();
+  else startAutoTour();
+}
+
+function toggleTourDirection() {
+  tourDirection *= -1;
+  floatDir.textContent = tourDirection > 0 ? '▼ Uz pagrabu' : '▲ Uz jumtu';
+  floatDir.setAttribute('aria-label', tourDirection > 0 ? 'Brauc uz pagrabu' : 'Brauc uz jumtu');
+  tourPhase = 'move';
+  tourHoldUntil = 0;
+  tourStopsDone.clear();
+  if (!autoTour) startAutoTour();
+}
+
+function autoTourLoop(time) {
+  if (!autoTour) return;
+  
+  const dt = Math.min(50, time - tourLastTime) / 1000;
+  tourLastTime = time;
+  
+  if (tourPhase === 'countdown') {
+    const remaining = Math.ceil((countdownEnd - time) / 1000);
+    if (remaining <= 0) {
+      tourPhase = 'move';
+      tourDirection = -1;
+      toggleTourDirection();
+    }
+    return requestAnimationFrame(autoTourLoop);
+  }
+  
+  if (time < tourHoldUntil) {
+    return requestAnimationFrame(autoTourLoop);
+  }
+  
+  // Check boundaries
+  const maxScroll = document.body.scrollHeight - window.innerHeight;
+  const currentScroll = window.scrollY;
+  
+  if (tourDirection > 0 && currentScroll >= maxScroll - 2) {
+    if (firstPass) {
+      firstPass = false;
+      tourPhase = 'countdown';
+      showCountdown(6);
+      tourHoldUntil = time + 6000;
+      return requestAnimationFrame(autoTourLoop);
+    } else {
+      tourDirection = -1;
+      toggleTourDirection();
+      tourHoldUntil = time + 6000;
+      return requestAnimationFrame(autoTourLoop);
+    }
+  }
+  
+  if (tourDirection < 0 && currentScroll <= 0) {
+    tourDirection = 1;
+    toggleTourDirection();
+    tourHoldUntil = time + 6000;
+    // Demo cursor sweep
+    if (!REDUCED) setTimeout(demoCursorSweep, 300);
+    return requestAnimationFrame(autoTourLoop);
+  }
+  
+  // Fire rave when reaching rave section
+  const raveSection = document.getElementById('rave');
+  const raveRect = raveSection.getBoundingClientRect();
+  if (tourDirection > 0 && !raveFired && raveRect.top < window.innerHeight * 0.35) {
+    raveFired = true;
+    toggleRave();
+  }
+  
+  // Speed based on section
+  let speed = 150;
+  const heroSection = document.querySelector('.hero');
+  const spacesSection = document.getElementById('spaces');
+  const inHero = currentScroll < heroSection.offsetHeight;
+  const spacesRect = spacesSection.getBoundingClientRect();
+  const inSpaces = spacesRect.top <= 1 && spacesRect.bottom > window.innerHeight;
+  
+  if (inHero) speed = 200;
+  else if (inSpaces) speed = 170;
+  else speed = 150;
+  
+  tourAccumulator += speed * dt;
+  const pixels = Math.floor(tourAccumulator);
+  if (pixels > 0) {
+    tourAccumulator -= pixels;
+    window.scrollBy(0, pixels * tourDirection);
+    
+    // Stop at spaces cards
+    if (firstPass && tourDirection > 0 && inSpaces) {
+      const cardWidth = spacesTrack.firstElementChild?.offsetWidth + 20 || 400;
+      const stops = [];
+      for (let x = 0; x < spacesTravel - cardWidth * 0.5; x += cardWidth) {
+        stops.push(x);
+      }
+      stops.push(spacesTravel);
+      
+      const sectionTop = spacesSection.offsetTop;
+      const sectionHeight = spacesSection.offsetHeight - window.innerHeight;
+      stops.forEach((stopX, i) => {
+        const stopY = sectionTop + (sectionHeight * (spacesTravel ? stopX / spacesTravel : 0));
+        if (!tourStopsDone.has(i) && window.scrollY < stopY && window.scrollY + pixels >= stopY) {
+          tourStopsDone.add(i);
+          tourHoldUntil = time + (i === stops.length - 1 ? 1800 : 1300);
+        }
+      });
+    }
+  }
+  
+  requestAnimationFrame(autoTourLoop);
+}
+
+// Pause tour on user interaction
+['wheel', 'touchmove', 'keydown'].forEach(ev => {
+  window.addEventListener(ev, e => {
+    if (autoTour && !document.getElementById('floatBar').contains(e.target)) {
+      stopAutoTour();
+    }
+  }, {passive: true});
+});
+
+// Demo cursor sweep for touch devices
+function demoCursorSweep() {
+  if (REDUCED || hasMouse) return;
+  const title = document.getElementById('heroTitle');
+  const rect = title.getBoundingClientRect();
+  const duration = 4000;
+  const start = performance.now();
+  cursorEl.style.opacity = '1';
+  document.body.classList.add('demo');
+  
+  function step(now) {
+    const k = (now - start) / duration;
+    if (k >= 1) {
+      cursorEl.style.opacity = '0';
+      document.body.classList.remove('demo');
+      mouseX = mouseY = -9999;
+      return;
+    }
+    const x = rect.left - 30 + (rect.width + 60) * (0.5 - 0.5 * Math.cos(k * Math.PI * 2));
+    const y = rect.top + rect.height * (0.5 + 0.35 * Math.sin(k * Math.PI * 6));
+    cursorTargetX = x;
+    cursorTargetY = y;
+    mouseX = x;
+    mouseY = y;
+    if (Math.random() < 0.6) spawnTrailParticle(x, y);
+    requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+/* ============================================================
+   ANIMATION LOOP
+============================================================ */
+let lastTime = 0;
+
+function animate(time) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(1/30, (time - lastTime) / 1000);
+  lastTime = time;
+  
+  // Update camera smoothly
+  camera.position.lerp(targetCameraPos, 0.05);
+  controls.target.lerp(targetCameraTarget, 0.05);
+  controls.update();
+  
+  // Roof animation
+  updateRoofAnimation(time);
+  
+  // Fire pit animation
+  updateFirePit(time);
+  
+  // Particles
+  updateEmbers(dt);
+  updateTrail(dt);
+  
+  // Stars twinkle
+  updateStars(time);
+  
+  // Window light flicker
+  updateWindowLights(time);
+  
+  // Moon pulse
+  moonSprite.scale.setScalar(30 + Math.sin(time * 0.001) * 2);
+  moonSprite.material.opacity = 0.7 + Math.sin(time * 0.0015) * 0.15;
+  
+  // House subtle breathing
+  houseBody.position.y = Math.sin(time * 0.0008) * 0.02;
+  houseBody.rotation.y = Math.sin(time * 0.0003) * 0.005;
+  
+  // Tree sway
+  treeGroup.rotation.z = Math.sin(time * 0.0007) * 0.02;
+  
+  // Shed subtle movement
+  shed.position.x = -12 + Math.sin(time * 0.0011) * 0.01;
+  
+  // Render
+  composer.render();
+}
+
+function updateRoofAnimation(time) {
+  if (roofLaunched) {
+    const t = (time - roofLaunchTime) / 1000;
+    if (t < 3) {
+      roofGroup.position.y = roofOriginalPos.y - t * t * 15;
+      roofGroup.position.x = Math.sin(t * 2) * t * 5;
+      roofGroup.position.z = Math.cos(t * 1.5) * t * 5;
+      roofGroup.rotation.x = -t * 1.5;
+      roofGroup.rotation.z = t * 0.8;
+      roofGroup.rotation.y = t * 2;
+    } else {
+      // Reset
+      roofLaunched = false;
+      roofGroup.position.copy(roofOriginalPos);
+      roofGroup.rotation.set(0, 0, 0);
+    }
+  } else {
+    // Scroll-based lift
+    const lift = roofProgress * 8;
+    const tilt = roofProgress * 0.4;
+    const slide = roofProgress * 3;
+    roofGroup.position.set(slide, roofOriginalPos.y - lift, 0);
+    roofGroup.rotation.set(-tilt, roofProgress * 0.3, tilt * 0.5);
+    
+    // Show badge
+    roofBadge.classList.toggle('visible', roofProgress > 0.15);
+    document.querySelector('.ui-title p').style.opacity = 1 - Math.min(1, roofProgress * 2);
+  }
+  
+  // Wobble when lifted
+  if (roofProgress > 0.02 && !roofLaunched) {
+    const wobble = Math.sin(time * 0.005) * (roofProgress > 0.5 ? 0.03 : 0.01);
+    roofGroup.rotation.z += wobble;
+  }
+}
+
+function launchRoof() {
+  if (!roofLaunched && roofProgress > 0.1) {
+    roofLaunched = true;
+    roofLaunchTime = performance.now();
+    // Burst particles
+    for (let i = 0; i < 100; i++) {
+      const idx = Math.floor(Math.random() * emberCount);
+      emberPositions[idx*3] = roofGroup.position.x + (Math.random()-0.5)*4;
+      emberPositions[idx*3+1] = roofGroup.position.y + 3 + Math.random()*2;
+      emberPositions[idx*3+2] = roofGroup.position.z + (Math.random()-0.5)*4;
+      emberVelocities[idx*3] = (Math.random()-0.5)*3;
+      emberVelocities[idx*3+1] = 2 + Math.random()*3;
+      emberVelocities[idx*3+2] = (Math.random()-0.5)*3;
+      emberLifes[idx] = 1;
+    }
+  }
+}
+
+// Click/tap on roof to launch
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // Check if clicking on roof area in screen space
+  const rect = renderer.domElement.getBoundingClientRect();
+  const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  
+  const raycast = new THREE.Raycaster();
+  raycast.setFromCamera(new THREE.Vector2(x, y), camera);
+  const intersects = raycast.intersectObject(roofGroup, true);
+  if (intersects.length > 0) {
+    launchRoof();
+  }
+});
+
+// Also allow keyboard
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && document.activeElement === roof) {
+    launchRoof();
+  }
+});
+
+// Make roof focusable for accessibility
+const roof = document.createElement('div');
+roof.style.position = 'fixed';
+roof.style.top = '50%';
+roof.style.left = '50%';
+roof.style.transform = 'translate(-50%, -50%)';
+roof.style.width = '200px';
+roof.style.height = '100px';
+roof.style.pointerEvents = 'none';
+roof.style.zIndex = '5';
+roof.tabIndex = 0;
+roof.setAttribute('role', 'button');
+roof.setAttribute('aria-label', 'Palaist jumtu');
+document.body.appendChild(roof);
+
+// Update roof hit area on scroll
+function updateRoofHitArea() {
+  const roofWorldPos = new THREE.Vector3();
+  roofGroup.getWorldPosition(roofWorldPos);
+  const screenPos = roofWorldPos.clone().project(camera);
+  const x = (screenPos.x * 0.5 + 0.5) * window.innerWidth;
+  const y = (-screenPos.y * 0.5 + 0.5) * window.innerHeight;
+  roof.style.transform = `translate(${x - 100}px, ${y - 50}px)`;
+}
+
+function updateFirePit(time) {
+  firePhase = time * 0.003;
+  // Flicker fire light
+  fireLight.intensity = 2 + Math.sin(firePhase * 7) * 0.8 + Math.sin(firePhase * 13) * 0.4;
+  fireLight.color.setHSL(0.05 + Math.sin(firePhase * 5) * 0.02, 1, 0.5 + Math.sin(firePhase * 3) * 0.1);
+  
+  // Pit glow
+  const pitGlow = firePitGroup.children.find(c => c.material === mats.fireGlow);
+  if (pitGlow) {
+    pitGlow.scale.setScalar(1 + Math.sin(firePhase * 8) * 0.15);
+    pitGlow.material.opacity = 0.5 + Math.sin(firePhase * 11) * 0.3;
+  }
+}
+
+function updateEmbers(dt) {
+  const positions = emberGeo.attributes.position.array;
+  const lifes = emberGeo.attributes.life.array;
+  const velocities = emberGeo.attributes.velocity.array;
+  const sizes = emberGeo.attributes.size.array;
+  
+  let alive = 0;
+  for (let i = 0; i < emberCount; i++) {
+    if (lifes[i] <= 0) {
+      // Respawn from fire pit occasionally
+      if (Math.random() < 0.02) {
+        resetEmber(i);
+        alive++;
+      }
+      continue;
+    }
+    alive++;
+    positions[i*3] += velocities[i*3] * dt * 60;
+    positions[i*3+1] += velocities[i*3+1] * dt * 60;
+    positions[i*3+2] += velocities[i*3+2] * dt * 60;
+    
+    // Gravity and air resistance
+    velocities[i*3+1] -= 0.02 * dt * 60;
+    velocities[i*3] *= 0.99;
+    velocities[i*3+2] *= 0.99;
+    
+    // Wind
+    velocities[i*3] += Math.sin(positions[i*3+1] * 0.5 + time * 0.001) * 0.01 * dt * 60;
+    
+    lifes[i] -= 0.008 * dt * 60;
+    
+    // Fade size with life
+    sizes[i] = (0.15 + 0.25 * (lifes[i] > 0 ? lifes[i] : 0)) * DPR;
+  }
+  
+  emberGeo.attributes.position.needsUpdate = true;
+  emberGeo.attributes.life.needsUpdate = true;
+  emberGeo.attributes.velocity.needsUpdate = true;
+  emberGeo.attributes.size.needsUpdate = true;
+}
+
+function updateTrail(dt) {
+  const positions = trailGeo.attributes.position.array;
+  const alphas = trailGeo.attributes.alpha.array;
+  
+  for (let i = 0; i < trailCount; i++) {
+    if (alphas[i] > 0) {
+      alphas[i] -= 0.015 * dt * 60;
+      positions[i*3+1] -= 0.02 * dt * 60; // fall down
+      if (alphas[i] <= 0) {
+        positions[i*3] = -999;
+      }
+    }
+  }
+  
+  trailGeo.attributes.position.needsUpdate = true;
+  trailGeo.attributes.alpha.needsUpdate = true;
+}
+
+let lastTrailTime = 0;
+function spawnTrailParticle(screenX, screenY) {
+  const now = performance.now();
+  if (now - lastTrailTime < 30) return;
+  lastTrailTime = now;
+  
+  // Convert screen to world (approximate ground plane)
+  const rect = renderer.domElement.getBoundingClientRect();
+  const x = ((screenX - rect.left) / rect.width) * 2 - 1;
+  const y = -((screenY - rect.top) / rect.height) * 2 + 1;
+  
+  const raycast = new THREE.Raycaster();
+  raycast.setFromCamera(new THREE.Vector2(x, y), camera);
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const intersect = new THREE.Vector3();
+  if (raycast.ray.intersectPlane(groundPlane, intersect)) {
+    trailPositions[trailIndex*3] = intersect.x;
+    trailPositions[trailIndex*3+1] = intersect.y + 0.5;
+    trailPositions[trailIndex*3+2] = intersect.z;
+    trailAlphas[trailIndex] = 1;
+    trailIndex = (trailIndex + 1) % trailCount;
+  }
+}
+
+document.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse' && !REDUCED) {
+    spawnTrailParticle(e.clientX, e.clientY);
+  }
+});
+
+function updateStars(time) {
+  const opacities = starGeo.attributes.opacity.array;
+  for (let i = 0; i < starCount; i++) {
+    opacities[i] = 0.3 + Math.sin(time * 0.0005 + i * 10) * 0.35 + Math.sin(time * 0.0008 + i * 7) * 0.2;
+  }
+  starGeo.attributes.opacity.needsUpdate = true;
+  
+  // Slow rotation
+  stars.rotation.y += 0.000001;
+}
+
+function updateWindowLights(time) {
+  windowLights.forEach((light, i) => {
+    const flicker = Math.sin(time * 0.003 + i * 2) * 0.15 + Math.sin(time * 0.007 + i * 5) * 0.05;
+    light.intensity = 0.8 + flicker;
+  });
+  dormerLight.intensity = 0.6 + Math.sin(time * 0.005) * 0.2;
+}
+
+/* ============================================================
+   LETTER FLEE ANIMATION
+============================================================ */
+function animateLetters() {
+  if (window.scrollY > window.innerHeight) return;
+  
+  const rects = heroLetters.map(s => s.getBoundingClientRect());
+  heroLetters.forEach((span, i) => {
+    const off = letterOffsets[i];
+    const rect = rects[i];
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = cx - mouseX;
+    const dy = cy - mouseY;
+    const dist = Math.hypot(dx, dy) || 1;
+    
+    let tx = 0, ty = 0, tr = 0, ts = 1;
+    if (dist < 280) {
+      const force = (280 - dist) / 280;
+      tx = (dx / dist) * force * 100;
+      ty = (dy / dist) * force * 100;
+      tr = (dx / dist) * force * 35;
+      ts = 1 + force * 0.15;
+    }
+    
+    off.x += (tx - off.x) * 0.12;
+    off.y += (ty - off.y) * 0.12;
+    off.r += (tr - off.r) * 0.12;
+    off.s += (ts - off.s) * 0.12;
+    
+    // Subtle idle animation
+    const idleY = Math.sin(time * 0.001 + i * 1.1) * 5;
+    const idleR = Math.sin(time * 0.0015 + i * 1.7) * 2;
+    const idleS = 1 + Math.sin(time * 0.0012 + i) * 0.02;
+    
+    span.style.transform = `translate(${off.x}px, ${off.y + idleY}px) rotate(${off.r + idleR}deg) scale(${off.s * idleS})`;
+  });
+  requestAnimationFrame(animateLetters);
+}
+let time = 0;
+if (!REDUCED) requestAnimationFrame(animateLetters);
+
+/* ============================================================
+   RESIZE HANDLER
+============================================================ */
+window.addEventListener('resize', () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  renderer.setPixelRatio(DPR);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  composer.setSize(w, h);
+  fxaaPass.material.uniforms['resolution'].value.set(1/w, 1/h);
+  bloomPass.setSize(w, h);
+  updateRoofHitArea();
+  updateSpacesNav();
+});
+
+/* ============================================================
+   SCROLL LISTENER
+============================================================ */
+let scrollTicking = false;
+window.addEventListener('scroll', () => {
+  if (!scrollTicking) {
+    requestAnimationFrame(() => {
+      updateCameraFromScroll();
+      updateRoofHitArea();
+      updateSpacesNav();
+      scrollTicking = false;
+    });
+    scrollTicking = true;
+  }
+}, {passive: true});
+
+/* ============================================================
+   INIT
+============================================================ */
+updateCameraFromScroll();
+updateRoofHitArea();
+updateSpacesNav();
+animate(0);
+
+// Initial demo cursor sweep
+if (!REDUCED && !hasMouse) {
+  setTimeout(demoCursorSweep, 1500);
+}
+
+// Preload audio on first interaction
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => {
+  window.addEventListener(ev, async () => {
+    if (!audioCtx) await initAudio();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+  }, {once: true, passive: true});
+});
+
+console.log('%c🏠 Jumts 3D — Māja, kas dzīvo', 'font-size:16px;color:#ff6a3d;text-shadow:0 0 10px #ff6a3d');
+console.log('%cAlekša iela 1, Sarkandaugava, Rīga', 'color:#b8a594');
+</script>
+</body>
+</html>
